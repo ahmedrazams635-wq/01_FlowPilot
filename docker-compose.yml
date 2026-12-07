@@ -1,0 +1,76 @@
+x-app: &app
+  build: .
+  image: flowpilot:local
+  environment:
+    ENVIRONMENT: ${ENVIRONMENT:-development}
+    SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY in .env}
+    ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
+    DATABASE_URL: postgresql+psycopg://flowpilot:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/flowpilot
+    REDIS_URL: redis://redis:6379/0
+    EXECUTION_MODE: celery
+    TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-3600}
+    ORCHESTRATOR: ${ORCHESTRATOR:-langgraph}
+    LLM_PROVIDER: ${LLM_PROVIDER:-mock}
+    LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    LLM_INPUT_COST_PER_MTOK: ${LLM_INPUT_COST_PER_MTOK:-}
+    LLM_OUTPUT_COST_PER_MTOK: ${LLM_OUTPUT_COST_PER_MTOK:-}
+    NOTIFICATION_ADAPTER: ${NOTIFICATION_ADAPTER:-outbox}
+    NOTIFICATION_WEBHOOK_URL: ${NOTIFICATION_WEBHOOK_URL:-}
+    HTTP_ALLOWED_PRIVATE_HOSTS: ${HTTP_ALLOWED_PRIVATE_HOSTS:-}
+    CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+    SEED_APPROVER_PASSWORD: ${SEED_APPROVER_PASSWORD:-}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: flowpilot
+      POSTGRES_DB: flowpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flowpilot -d flowpilot"]
+      interval: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *app
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  worker:
+    <<: *app
+    command: ["celery", "-A", "app.worker.celery_app:celery", "worker", "--loglevel=INFO", "--concurrency=2"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  beat:
+    <<: *app
+    command: ["celery", "-A", "app.worker.celery_app:celery", "beat", "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  redisdata:

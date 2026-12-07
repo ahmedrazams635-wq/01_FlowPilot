@@ -1,0 +1,143 @@
+{
+  "name": "Lead Processing",
+  "description": "Classify an inbound lead, set priority and route it.",
+  "example_payload": {
+    "name": "Dana Reyes",
+    "email": "dana@example.com",
+    "company": "Northwind",
+    "message": "We need enterprise pricing for 250 seats and want a demo this week."
+  },
+  "definition": {
+    "triggers": [
+      {
+        "type": "manual"
+      },
+      {
+        "type": "webhook"
+      },
+      {
+        "type": "event",
+        "event_type": "lead.created"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "classify",
+        "type": "ai_classify",
+        "name": "Classify",
+        "config": {
+          "text": "{{trigger.message}}",
+          "labels": [
+            "sales",
+            "support",
+            "spam",
+            "general"
+          ],
+          "instructions": "Classify the intent of this inbound lead.",
+          "hints": {
+            "sales": [
+              "pricing",
+              "demo",
+              "buy",
+              "quote",
+              "enterprise",
+              "seats"
+            ],
+            "support": [
+              "error",
+              "bug",
+              "broken",
+              "help",
+              "issue"
+            ],
+            "spam": [
+              "lottery",
+              "winner",
+              "crypto",
+              "free money"
+            ]
+          }
+        },
+        "retry": {
+          "max_attempts": 3,
+          "backoff_seconds": 5
+        }
+      },
+      {
+        "id": "prioritize",
+        "type": "transform",
+        "name": "Prioritize",
+        "config": {
+          "fields": {
+            "priority": {
+              "value": "{{nodes.classify.output.label}}",
+              "map": {
+                "sales": "high",
+                "support": "medium",
+                "general": "low",
+                "spam": "discard"
+              },
+              "default": "low"
+            }
+          }
+        }
+      },
+      {
+        "id": "is_sales",
+        "type": "condition",
+        "name": "Is Sales",
+        "config": {
+          "all": [
+            {
+              "left": "{{nodes.classify.output.label}}",
+              "op": "eq",
+              "right": "sales"
+            }
+          ]
+        }
+      },
+      {
+        "id": "notify_sales",
+        "type": "notification",
+        "name": "Notify Sales",
+        "config": {
+          "channel": "crm",
+          "recipient": "sales-pipeline",
+          "subject": "High priority lead: {{trigger.company?}}",
+          "message": "{{trigger.name?}} <{{trigger.email}}>: {{trigger.message}}"
+        }
+      },
+      {
+        "id": "route_other",
+        "type": "notification",
+        "name": "Route Other",
+        "config": {
+          "channel": "queue",
+          "recipient": "triage-{{nodes.prioritize.output.priority}}",
+          "subject": "Lead ({{nodes.classify.output.label}})",
+          "message": "{{trigger.email}}: {{trigger.message}}"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "classify",
+        "target": "prioritize"
+      },
+      {
+        "source": "prioritize",
+        "target": "is_sales"
+      },
+      {
+        "source": "is_sales",
+        "target": "notify_sales",
+        "branch": "true"
+      },
+      {
+        "source": "is_sales",
+        "target": "route_other",
+        "branch": "false"
+      }
+    ]
+  }
+}

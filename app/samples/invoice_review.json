@@ -1,0 +1,183 @@
+{
+  "name": "Invoice Review",
+  "description": "Extract invoice data, validate it, flag problems and request approval.",
+  "example_payload": {
+    "document": "Invoice Number: INV-2041\nVendor: Acme Supplies\nInvoice Date: 2026-11-18\nTotal Amount: $18,450.00\nBank Change: yes"
+  },
+  "definition": {
+    "triggers": [
+      {
+        "type": "manual"
+      },
+      {
+        "type": "webhook"
+      }
+    ],
+    "nodes": [
+      {
+        "id": "extract",
+        "type": "ai_extract",
+        "name": "Extract",
+        "config": {
+          "text": "{{trigger.document}}",
+          "fields": [
+            {
+              "name": "invoice_number",
+              "aliases": [
+                "Invoice Number",
+                "Invoice No"
+              ]
+            },
+            {
+              "name": "vendor",
+              "aliases": [
+                "Supplier"
+              ]
+            },
+            {
+              "name": "invoice_date",
+              "type": "date",
+              "aliases": [
+                "Invoice Date",
+                "Date"
+              ]
+            },
+            {
+              "name": "total_amount",
+              "type": "number",
+              "aliases": [
+                "Total Amount",
+                "Total",
+                "Amount Due"
+              ]
+            },
+            {
+              "name": "po_number",
+              "aliases": [
+                "PO Number",
+                "Purchase Order"
+              ]
+            },
+            {
+              "name": "bank_change",
+              "description": "yes if the invoice announces new bank details",
+              "aliases": [
+                "Bank Change"
+              ]
+            }
+          ]
+        },
+        "retry": {
+          "max_attempts": 3,
+          "backoff_seconds": 5
+        }
+      },
+      {
+        "id": "check",
+        "type": "validate",
+        "name": "Check",
+        "config": {
+          "record": "{{nodes.extract.output.fields}}",
+          "required": [
+            "invoice_number",
+            "vendor",
+            "invoice_date",
+            "total_amount"
+          ],
+          "flags": [
+            {
+              "left": "{{nodes.extract.output.fields.total_amount?}}",
+              "op": "gt",
+              "right": 10000,
+              "message": "Amount exceeds 10,000"
+            },
+            {
+              "left": "{{nodes.extract.output.fields.po_number?}}",
+              "op": "empty",
+              "message": "No purchase order number"
+            },
+            {
+              "left": "{{nodes.extract.output.fields.bank_change?}}",
+              "op": "eq",
+              "right": "yes",
+              "message": "Bank details changed"
+            }
+          ]
+        }
+      },
+      {
+        "id": "needs_review",
+        "type": "condition",
+        "name": "Needs Review",
+        "config": {
+          "all": [
+            {
+              "left": "{{nodes.check.output.needs_review}}",
+              "op": "eq",
+              "right": true
+            }
+          ]
+        }
+      },
+      {
+        "id": "approve",
+        "type": "approval",
+        "name": "Approve",
+        "config": {
+          "title": "Review flagged invoice {{nodes.extract.output.fields.invoice_number?}}",
+          "details": {
+            "record": "{{nodes.check.output.record}}",
+            "missing": "{{nodes.check.output.missing}}",
+            "flags": "{{nodes.check.output.flags}}"
+          }
+        }
+      },
+      {
+        "id": "queue_payment",
+        "type": "notification",
+        "name": "Queue Payment",
+        "config": {
+          "channel": "queue",
+          "recipient": "accounts-payable",
+          "subject": "Approved after review",
+          "message": "Invoice {{nodes.extract.output.fields.invoice_number?}} approved."
+        }
+      },
+      {
+        "id": "auto_queue",
+        "type": "notification",
+        "name": "Auto Queue",
+        "config": {
+          "channel": "queue",
+          "recipient": "accounts-payable",
+          "subject": "Passed automated checks",
+          "message": "Invoice {{nodes.extract.output.fields.invoice_number?}} passed checks."
+        }
+      }
+    ],
+    "edges": [
+      {
+        "source": "extract",
+        "target": "check"
+      },
+      {
+        "source": "check",
+        "target": "needs_review"
+      },
+      {
+        "source": "needs_review",
+        "target": "approve",
+        "branch": "true"
+      },
+      {
+        "source": "needs_review",
+        "target": "auto_queue",
+        "branch": "false"
+      },
+      {
+        "source": "approve",
+        "target": "queue_payment"
+      }
+    ]
+  }
+}

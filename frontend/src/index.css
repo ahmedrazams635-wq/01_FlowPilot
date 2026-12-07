@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+html, body, #root { height: 100%; }
+body { background: #f8fafc; color: #0f172a; font-family: ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700; }
+  .btn-danger { @apply border-rose-300 text-rose-700 hover:bg-rose-50; }
+  .input { @apply w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm focus:border-indigo-500 focus:outline-2 focus:outline-indigo-200 disabled:bg-slate-100; }
+  .card { @apply rounded-lg border border-slate-200 bg-white shadow-sm; }
+  .label { @apply mb-1 block text-xs font-semibold text-slate-600; }
+  .table { @apply w-full text-left text-sm [&_td]:border-t [&_td]:border-slate-100 [&_td]:px-4 [&_td]:py-2.5 [&_th]:px-4 [&_th]:py-2 [&_th]:text-xs [&_th]:font-semibold [&_th]:text-slate-500; }
+}
